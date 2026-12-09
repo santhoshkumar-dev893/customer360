@@ -18,6 +18,7 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 class EngineTest {
+    static final C360Properties PROPS = C360Properties.of(List.of("*"), "generic", 3);
 
     private FakeCrm insuranceOrg() {
         var crm = FakeCrm.withBasics()
@@ -39,14 +40,14 @@ class EngineTest {
     void buildsMaskedCustomer360FromApprovedPack() {
         var crm = insuranceOrg();
         var store = new InMemoryPackStore();
-        var setup = new SetupService(new SchemaScanner(crm), new AutoMapper(), store);
-        var engine = new Customer360Engine(store, crm, new C360Properties(List.of("*"), "generic", 3));
+        var setup = new SetupService(new SchemaScanner(), new AutoMapper(), store, PROPS);
+        var engine = new Customer360Engine(store, PROPS);
 
-        setup.scan("org9");
-        assertThatThrownBy(() -> engine.build("org9", "C1")).isInstanceOf(SetupRequiredException.class);
+        setup.scan("org9", crm);
+        assertThatThrownBy(() -> engine.build("org9", "C1", crm)).isInstanceOf(SetupRequiredException.class);
 
         setup.approve("org9", null);
-        var c360 = engine.build("org9", "C1");
+        var c360 = engine.build("org9", "C1", crm);
 
         assertThat(c360.domain()).isEqualTo("insurance");
         assertThat(c360.profile().displayName()).isEqualTo("Asha Rao");
@@ -65,11 +66,11 @@ class EngineTest {
     void tenantsAreIsolated() {
         var crm = insuranceOrg();
         var store = new InMemoryPackStore();
-        var setup = new SetupService(new SchemaScanner(crm), new AutoMapper(), store);
-        var engine = new Customer360Engine(store, crm, new C360Properties(List.of("*"), "generic", 3));
-        setup.scan("orgA");
+        var setup = new SetupService(new SchemaScanner(), new AutoMapper(), store, PROPS);
+        var engine = new Customer360Engine(store, PROPS);
+        setup.scan("orgA", crm);
         setup.approve("orgA", null);
-        assertThatThrownBy(() -> engine.build("orgB", "C1")).isInstanceOf(SetupRequiredException.class);
+        assertThatThrownBy(() -> engine.build("orgB", "C1", crm)).isInstanceOf(SetupRequiredException.class);
     }
     /** Mirrors the live banking test org: no related lists for the custom modules or Events, a system status field, sales modules present. */
     @Test
@@ -93,8 +94,8 @@ class EngineTest {
         crm.related.put("Events?Who_Id=C7", List.of(Map.of("Event_Title", "Branch visit", "Start_DateTime", "2026-12-02T11:00:00+05:30")));
 
         var store = new InMemoryPackStore();
-        var setup = new SetupService(new SchemaScanner(crm), new AutoMapper(), store);
-        var pack = setup.scan("bank1");
+        var setup = new SetupService(new SchemaScanner(), new AutoMapper(), store, PROPS);
+        var pack = setup.scan("bank1", crm);
         assertThat(pack.domain()).isEqualTo("banking");
         assertThat(pack.customer().fields()).containsEntry("segment", "Customer_Segment");
         assertThat(pack.holdings()).singleElement().satisfies(h -> {
@@ -107,7 +108,7 @@ class EngineTest {
         assertThat(pack.evidence()).anyMatch(e -> e.contains("Left out as holdings") && e.contains("Deals"));
 
         setup.approve("bank1", null);
-        var c360 = new Customer360Engine(store, crm, new C360Properties(List.of("*"), "generic", 3)).build("bank1", "C7");
+        var c360 = new Customer360Engine(store, PROPS).build("bank1", "C7", crm);
         assertThat(c360.profile().segment()).isEqualTo("Priority");
         assertThat(c360.holdings()).singleElement().satisfies(h -> {
             assertThat(h.value()).isEqualByComparingTo("6420000");

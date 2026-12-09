@@ -10,9 +10,15 @@ zoho:
   refresh-token: ${ZOHO_REFRESH_TOKEN:}
 
 c360:
-  allowed-origins: ${C360_ALLOWED_ORIGINS:https://*.zoho.in,https://*.zohoplatform.com,http://127.0.0.1:5000}
-  default-domain: ${C360_DEFAULT_DOMAIN:banking}
+  # Origins the widget is served from. Local preview adds http://127.0.0.1:5000 through backend/.env, never here.
+  allowed-origins: ${C360_ALLOWED_ORIGINS:https://*.zoho.in,https://*.zohoplatform.com}
+  default-domain: ${C360_DEFAULT_DOMAIN:generic}
   timeout-seconds: 3
+  # Local development only (see DevAccess). Never set these on Catalyst.
+  dev-mode: ${C360_DEV_MODE:false}
+  dev-org: ${C360_DEV_ORG:}
+  scan-cooldown-seconds: 60
+  max-tenants: 1000
 
 management:
   endpoints.web.exposure.include: health

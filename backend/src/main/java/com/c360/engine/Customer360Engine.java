@@ -29,12 +29,11 @@ import org.springframework.stereotype.Service;
 public class Customer360Engine {
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(Customer360Engine.class);
     private final PackStore packs;
-    private final CrmClient crm;
     private final C360Properties props;
     private final ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor();
 
-    public Customer360Engine(PackStore packs, CrmClient crm, C360Properties props) {
-        this.packs = packs; this.crm = crm; this.props = props;
+    public Customer360Engine(PackStore packs, C360Properties props) {
+        this.packs = packs; this.props = props;
     }
 
     public DomainPack approvedPack(String tenant) {
@@ -42,13 +41,14 @@ public class Customer360Engine {
                 .orElseThrow(() -> new SetupRequiredException(tenant));
     }
 
-    public Customer360 build(String tenant, String customerId) {
+    /** crm reads with the caller's own token, so Zoho's own permissions still apply to every record. */
+    public Customer360 build(String tenant, String customerId, CrmClient crm) {
         var pack = approvedPack(tenant);
         int t = props.timeoutSeconds();
-        var profile = CompletableFuture.supplyAsync(() -> profile(pack, customerId), pool);
-        var holdings = CompletableFuture.supplyAsync(() -> holdings(pack, customerId), pool)
+        var profile = CompletableFuture.supplyAsync(() -> profile(crm, pack, customerId), pool);
+        var holdings = CompletableFuture.supplyAsync(() -> holdings(crm, pack, customerId), pool)
                 .completeOnTimeout(List.of(), t, TimeUnit.SECONDS).exceptionally(ex -> List.of());
-        var timeline = CompletableFuture.supplyAsync(() -> timeline(pack, customerId, 20), pool)
+        var timeline = CompletableFuture.supplyAsync(() -> timeline(crm, pack, customerId, 20), pool)
                 .completeOnTimeout(List.of(), t, TimeUnit.SECONDS).exceptionally(ex -> List.of());
         try {
             return new Customer360(pack.domain(), profile.join(), holdings.join(), timeline.join(), Map.of());
@@ -58,7 +58,7 @@ public class Customer360Engine {
         }
     }
 
-    CustomerProfile profile(DomainPack pack, String id) {
+    CustomerProfile profile(CrmClient crm, DomainPack pack, String id) {
         var c = pack.customer();
         var fields = String.join(",", c.fields().values());
         var r = crm.getRecord(c.module(), id, fields).orElseThrow(() -> new CustomerNotFoundException(id));
@@ -70,12 +70,12 @@ public class Customer360Engine {
                 v.apply("email"), v.apply("phone"));
     }
 
-    List<Holding> holdings(DomainPack pack, String id) {
+    List<Holding> holdings(CrmClient crm, DomainPack pack, String id) {
         var out = new ArrayList<Holding>();
         for (var h : pack.holdings()) {
             var fields = Stream.of(h.nameField(), h.valueField(), h.statusField(), h.typeField(), h.refField())
                     .filter(Objects::nonNull).collect(Collectors.joining(","));
-            for (var r : rows(pack, id, h.module(), h.relatedList(), fields)) {
+            for (var r : rows(crm, pack, id, h.module(), h.relatedList(), fields)) {
                 var name = display(r.get(h.nameField()));
                 var ref = h.refField() == null ? null : mask(pack, h.module(), h.refField(), display(r.get(h.refField())));
                 out.add(new Holding(display(r.get("id")),
@@ -89,12 +89,12 @@ public class Customer360Engine {
         return out;
     }
 
-    List<TimelineEvent> timeline(DomainPack pack, String id, int limit) {
+    List<TimelineEvent> timeline(CrmClient crm, DomainPack pack, String id, int limit) {
         var out = new ArrayList<TimelineEvent>();
         for (var t : pack.timeline()) {
             var fields = Stream.of(t.timeField(), t.summaryField(), t.kindField())
                     .filter(Objects::nonNull).collect(Collectors.joining(","));
-            for (var r : rows(pack, id, t.module(), t.relatedList(), fields)) {
+            for (var r : rows(crm, pack, id, t.module(), t.relatedList(), fields)) {
                 out.add(new TimelineEvent(display(r.get(t.timeField())), t.channel(),
                         t.kindField() == null ? null : display(r.get(t.kindField())), display(r.get(t.summaryField()))));
             }
@@ -105,9 +105,9 @@ public class Customer360Engine {
     }
 
     /** A customer's records of one module: through its related list, or by querying the module's lookup to the customer. */
-    private List<Map<String, Object>> rows(DomainPack pack, String id, String module, String relatedList, String fields) {
+    private List<Map<String, Object>> rows(CrmClient crm, DomainPack pack, String id, String module, String relatedList, String fields) {
         try {
-            return fetchRows(pack, id, module, relatedList, fields);
+            return fetchRows(crm, pack, id, module, relatedList, fields);
         } catch (RuntimeException e) {
             // One unreachable source must not blank the whole panel.
             log.warn("Could not read {} for this customer: {}", module, e.getMessage());
@@ -115,7 +115,7 @@ public class Customer360Engine {
         }
     }
 
-    private List<Map<String, Object>> fetchRows(DomainPack pack, String id, String module, String relatedList, String fields) {
+    private static List<Map<String, Object>> fetchRows(CrmClient crm, DomainPack pack, String id, String module, String relatedList, String fields) {
         if (relatedList != null && relatedList.startsWith("lookup:")) {
             return crm.byLookup(module, relatedList.substring("lookup:".length()), id, fields, 50);
         }

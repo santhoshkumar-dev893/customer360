@@ -23,7 +23,7 @@ class AutoMapperTest {
                         lookup("Borrower", "Borrower", "Contacts"))
                 .relatedList("Contacts", "Loan_Accounts", "Loans");
 
-        var pack = mapper.propose("org1", new SchemaScanner(crm).scan());
+        var pack = mapper.propose("org1", new SchemaScanner().scan(crm));
 
         assertThat(pack.domain()).isEqualTo("banking");
         assertThat(pack.customer().module()).isEqualTo("Contacts");
@@ -49,7 +49,7 @@ class AutoMapperTest {
                         lookup("Policyholder", "Policyholder", "Contacts"))
                 .module("Claims", "Claims", f("Name", "Claim Name", "text"), pick("Claim_Status", "Claim Status", "Filed", "Settled"));
 
-        var pack = mapper.propose("org2", new SchemaScanner(crm).scan());
+        var pack = mapper.propose("org2", new SchemaScanner().scan(crm));
 
         assertThat(pack.domain()).isEqualTo("insurance");
         assertThat(pack.holdings()).singleElement().satisfies(h -> {
@@ -66,7 +66,7 @@ class AutoMapperTest {
         var crm = FakeCrm.withBasics()
                 .module("Deals", "Deals", f("Deal_Name", "Deal Name", "text"), f("Amount", "Amount", "currency"),
                         pick("Stage", "Stage", "Qualification", "Closed Won"), lookup("Contact_Name", "Contact Name", "Contacts"));
-        var pack = mapper.propose("org3", new SchemaScanner(crm).scan());
+        var pack = mapper.propose("org3", new SchemaScanner().scan(crm));
         assertThat(pack.domain()).isEqualTo("generic");
         assertThat(pack.holdings()).extracting("module").containsExactly("Deals");
         assertThat(pack.layout()).extractingByKey("labels").asString().contains("holdings=Deals");
@@ -81,7 +81,7 @@ class AutoMapperTest {
                         f("Subject", "Subject", "text"), f("Sub_Total", "Sub Total", "currency"),
                         f("Grand_Total", "Grand Total", "currency"), pick("Status", "Status", "Created", "Paid"),
                         lookup("Contact_Name", "Contact Name", "Contacts"));
-        var pack = mapper.propose("org4", new SchemaScanner(crm).scan());
+        var pack = mapper.propose("org4", new SchemaScanner().scan(crm));
         assertThat(pack.holdings()).singleElement().satisfies(h -> {
             assertThat(h.nameField()).isEqualTo("Subject");
             assertThat(h.valueField()).isEqualTo("Grand_Total");
@@ -91,7 +91,7 @@ class AutoMapperTest {
 
     @Test
     void skipsSystemModules() {
-        var schema = new SchemaScanner(FakeCrm.withBasics()).scan();
+        var schema = new SchemaScanner().scan(FakeCrm.withBasics());
         assertThat(schema.modules()).extracting("apiName").doesNotContain("Reports");
     }
 }

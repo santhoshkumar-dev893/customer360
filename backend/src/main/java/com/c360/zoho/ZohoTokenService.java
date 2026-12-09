@@ -22,6 +22,9 @@ public class ZohoTokenService {
     }
 
     public synchronized String current() {
+        if (props.refreshToken() == null || props.refreshToken().isBlank()) {
+            throw new IllegalStateException("No server refresh token configured (only needed for local dev mode).");
+        }
         if (accessToken == null || Instant.now().isAfter(expiresAt.minusSeconds(60))) {
             refresh();
         }
