@@ -47,6 +47,9 @@ class FakeCrm implements CrmClient {
     @Override public List<Map<String, Object>> related(String module, String id, String list, String f) {
         return related.getOrDefault(module + "/" + id + "/" + list, List.of());
     }
+    @Override public List<Map<String, Object>> byLookup(String module, String field, String id, String f, int limit) {
+        return related.getOrDefault(module + "?" + field + "=" + id, List.of());
+    }
     @Override public List<Map<String, Object>> modules() { return modules; }
     @Override public List<Map<String, Object>> fields(String module) { return fields.getOrDefault(module, List.of()); }
     @Override public List<Map<String, Object>> relatedLists(String module) { return relatedLists.getOrDefault(module, List.of()); }

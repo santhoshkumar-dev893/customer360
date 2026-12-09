@@ -32,16 +32,21 @@
         <section class="c360-panel"><h3>Why</h3><ul class="timeline">${p.evidence.map((e) => `<li>${esc(e)}</li>`).join("")}</ul></section>`;
     }
 
+    // Through the Zoho connection, so the engine can check that the caller is an administrator of this org.
+    // TO VERIFY on the live CRM: the exact shape of the connection's response (unwrapped below).
     async function call(path, method) {
-      const r = await fetch(`${API}/api/v1/tenants/${encodeURIComponent(tenant)}${path}`, { method: method || "GET" });
-      if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
-      return r.json();
+      const res = await ZOHO.CRM.CONNECTION.invoke("c360engine",
+        { url: `${API}/api/v1/tenants/${encodeURIComponent(tenant)}${path}`, method: method || "GET", param_type: 1 });
+      let body = res && res.details ? (res.details.statusMessage !== undefined ? res.details.statusMessage : res.details) : res;
+      if (typeof body === "string") { try { body = JSON.parse(body); } catch (e) { /* leave as text */ } }
+      if (body && typeof body.status === "number" && body.status >= 400) throw new Error(body.detail || `Request failed: ${body.status}`);
+      return body;
     }
 
     ZOHO.embeddedApp.on("PageLoad", async function () {
       const org = await ZOHO.CRM.CONFIG.getOrgInfo();
       const info = org && org.org && org.org[0];
-      tenant = info && (info.zgid || info.id);
+      tenant = info && info.id;
       call("/setup/pack").then(show).catch(() => {});
     });
     document.getElementById("scan").onclick = () => call("/setup/scan", "POST").then(show)

@@ -21,23 +21,20 @@ public class SchemaScanner {
             "Email_Templates", "Email_Drafts", "Functions", "Locking_Information", "ReactionConfigurations",
             "Unknown", "Forecasts", "SalesInbox", "Desk", "Projects", "Integration_logs");
 
-    private final CrmClient crm;
-
-    public SchemaScanner(CrmClient crm) { this.crm = crm; }
-
-    public OrgSchema scan() {
+    /** Reads the org's structure through the given client (the calling admin's own token). */
+    public OrgSchema scan(CrmClient crm) {
         var modules = new ArrayList<ModuleMeta>();
         for (var m : crm.modules()) {
             var api = str(m.get("api_name"));
             if (api == null || SKIP.contains(api) || !Boolean.TRUE.equals(m.get("api_supported"))
                     || !"visible".equals(m.get("status"))) continue;
-            modules.add(new ModuleMeta(api, str(m.get("plural_label")), fields(api), relatedLists(api)));
+            modules.add(new ModuleMeta(api, str(m.get("plural_label")), fields(crm, api), relatedLists(crm, api)));
         }
         return new OrgSchema(modules);
     }
 
     @SuppressWarnings("unchecked")
-    private List<FieldMeta> fields(String module) {
+    private static List<FieldMeta> fields(CrmClient crm, String module) {
         var out = new ArrayList<FieldMeta>();
         for (var f : crm.fields(module)) {
             var lookup = f.get("lookup") instanceof Map<?, ?> l && l.get("module") instanceof Map<?, ?> lm
@@ -45,13 +42,18 @@ public class SchemaScanner {
             var picks = f.get("pick_list_values") instanceof List<?> pl
                     ? pl.stream().map(v -> str(((Map<String, Object>) v).get("display_value"))).filter(Objects::nonNull).toList()
                     : List.<String>of();
-            out.add(new FieldMeta(str(f.get("api_name")), str(f.get("field_label")), str(f.get("data_type")),
+            var type = str(f.get("data_type"));
+            // Totals such as Grand_Total are formula fields that return currency: treat them as money.
+            if ("formula".equals(type) && f.get("formula") instanceof Map<?, ?> fm && "currency".equals(fm.get("return_type"))) {
+                type = "currency";
+            }
+            out.add(new FieldMeta(str(f.get("api_name")), str(f.get("field_label")), type,
                     lookup, picks, isMasked(f), aiAllowed(f)));
         }
         return out;
     }
 
-    private Map<String, String> relatedLists(String module) {
+    private static Map<String, String> relatedLists(CrmClient crm, String module) {
         var out = new HashMap<String, String>();
         for (var r : crm.relatedLists(module)) {
             if (r.get("module") instanceof Map<?, ?> m && m.get("api_name") != null && r.get("api_name") != null) {

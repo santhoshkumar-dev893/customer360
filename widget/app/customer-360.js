@@ -32,6 +32,9 @@
 
   class Customer360 extends HTMLElement {
     static get observedAttributes() { return ["customer-id", "tenant"]; }
+    // How API calls are made. Inside Zoho CRM, widget.html swaps this for a call through the Zoho connection,
+    // which adds the signed-in user's Zoho token. The plain fetch below only works against a local dev engine.
+    request = fetchJson;
     attributeChangedCallback() { if (this.isConnected) this.load(); }
     connectedCallback() { this.load(); }
 
@@ -44,8 +47,8 @@
       this.innerHTML = `<p class="loading">Loading…</p>`;
       try {
         const [config, data] = await Promise.all([
-          fetchJson(`${base}/ui-config`),
-          fetchJson(`${base}/customers/${encodeURIComponent(customerId)}/360`),
+          this.request(`${base}/ui-config`),
+          this.request(`${base}/customers/${encodeURIComponent(customerId)}/360`),
         ]);
         this.innerHTML = "";
         for (const panel of config.panels) {

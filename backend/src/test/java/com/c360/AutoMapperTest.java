@@ -16,13 +16,14 @@ class AutoMapperTest {
     void detectsBankingFromAccountAndLoanFields() {
         var crm = FakeCrm.withBasics()
                 .module("Loan_Accounts", "Loan Accounts", f("Name", "Loan Name", "text"),
-                        f("Account_Number", "Account Number", "text"), f("Outstanding", "Outstanding Amount", "currency"),
+                        f("Account_Number", "Account Number", "text"), f("Sanctioned", "Sanctioned Amount", "currency"),
+                        f("Outstanding", "Outstanding Amount", "currency"),
                         f("EMI", "EMI", "currency"), f("IFSC", "IFSC Code", "text"), f("Interest_Rate", "Interest Rate", "double"),
                         pick("Loan_Status", "Loan Status", "Active", "Closed"), pick("Loan_Type", "Loan Type", "Home Loan", "Personal Loan"),
                         lookup("Borrower", "Borrower", "Contacts"))
                 .relatedList("Contacts", "Loan_Accounts", "Loans");
 
-        var pack = mapper.propose("org1", new SchemaScanner(crm).scan());
+        var pack = mapper.propose("org1", new SchemaScanner().scan(crm));
 
         assertThat(pack.domain()).isEqualTo("banking");
         assertThat(pack.customer().module()).isEqualTo("Contacts");
@@ -48,7 +49,7 @@ class AutoMapperTest {
                         lookup("Policyholder", "Policyholder", "Contacts"))
                 .module("Claims", "Claims", f("Name", "Claim Name", "text"), pick("Claim_Status", "Claim Status", "Filed", "Settled"));
 
-        var pack = mapper.propose("org2", new SchemaScanner(crm).scan());
+        var pack = mapper.propose("org2", new SchemaScanner().scan(crm));
 
         assertThat(pack.domain()).isEqualTo("insurance");
         assertThat(pack.holdings()).singleElement().satisfies(h -> {
@@ -65,15 +66,32 @@ class AutoMapperTest {
         var crm = FakeCrm.withBasics()
                 .module("Deals", "Deals", f("Deal_Name", "Deal Name", "text"), f("Amount", "Amount", "currency"),
                         pick("Stage", "Stage", "Qualification", "Closed Won"), lookup("Contact_Name", "Contact Name", "Contacts"));
-        var pack = mapper.propose("org3", new SchemaScanner(crm).scan());
+        var pack = mapper.propose("org3", new SchemaScanner().scan(crm));
         assertThat(pack.domain()).isEqualTo("generic");
         assertThat(pack.holdings()).extracting("module").containsExactly("Deals");
         assertThat(pack.layout()).extractingByKey("labels").asString().contains("holdings=Deals");
     }
 
     @Test
+    void picksSubjectAndGrandTotalForInvoiceLikeModules() {
+        var crm = FakeCrm.withBasics()
+                .module("Invoices", "Invoices",
+                        f("Billing_Flat_House_No_Building_Apartment_Name", "Billing Flat/House No/Building/Apartment Name", "text"),
+                        f("Excise_Duty", "Excise Duty", "currency"), f("Discount", "Discount", "currency"),
+                        f("Subject", "Subject", "text"), f("Sub_Total", "Sub Total", "currency"),
+                        f("Grand_Total", "Grand Total", "currency"), pick("Status", "Status", "Created", "Paid"),
+                        lookup("Contact_Name", "Contact Name", "Contacts"));
+        var pack = mapper.propose("org4", new SchemaScanner().scan(crm));
+        assertThat(pack.holdings()).singleElement().satisfies(h -> {
+            assertThat(h.nameField()).isEqualTo("Subject");
+            assertThat(h.valueField()).isEqualTo("Grand_Total");
+            assertThat(h.statusField()).isEqualTo("Status");
+        });
+    }
+
+    @Test
     void skipsSystemModules() {
-        var schema = new SchemaScanner(FakeCrm.withBasics()).scan();
+        var schema = new SchemaScanner().scan(FakeCrm.withBasics());
         assertThat(schema.modules()).extracting("apiName").doesNotContain("Reports");
     }
 }

@@ -20,6 +20,22 @@ Spring Boot engine on Catalyst AppSail (backend)
   zoho/    CrmClient (records + metadata), server-side OAuth
 ```
 
+## Security model
+- **Every API call needs a Zoho sign-in.** Inside CRM the widget calls the engine through the Zoho CRM
+  connection `c360engine`, which adds the signed-in user's own Zoho token. The engine asks Zoho who owns
+  the token (`/users?type=CurrentUser`, `/org`), and the org id in the URL must be that org. No token: 401.
+  Another org's id: 403.
+- **The engine reads CRM with the caller's own token**, so a user only ever sees what Zoho already lets
+  them see, in their own org. Production needs no Zoho secret at all.
+- **Setup (scan, approve) is for CRM administrators only** (Zoho profile "Administrator"). An approved
+  pack can add masking but never remove what the scan masked. One scan per org per minute; the pack store
+  holds at most 1000 orgs.
+- **Local dev mode** (`run-local.sh`): calls from your own machine without a token act as an admin of
+  `C360_DEV_ORG`, using the refresh token in `backend/.env`. Off by default, ignored for proxied or remote
+  calls, and the app refuses to start with it on Catalyst.
+- Still to verify on the live CRM: the connection setup and the exact shape of its response
+  (`widget.html`, `setup.html`).
+
 ## Backend
 Needs Java 21 and Maven.
 
@@ -31,20 +47,15 @@ mvn package         # target/customer-360-api.jar
 
 Environment variables. On Catalyst they go in `app-config.json` (see below), because a CLI redeploy replaces any variables set only in the Console:
 
-| Variable | Example |
-|---|---|
-| ZOHO_CLIENT_ID | from api-console.zoho.in (Self Client) |
-| ZOHO_CLIENT_SECRET | from api-console.zoho.in |
-| ZOHO_REFRESH_TOKEN | generated once from the Self Client grant code |
-| ZOHO_ACCOUNTS_URL | https://accounts.zoho.in (default) |
-| ZOHO_API_BASE | https://www.zohoapis.in/crm/v8 (default) |
-| C360_ALLOWED_ORIGINS | origins the widget is served from (CORS) |
+| Variable | Where | Example |
+|---|---|---|
+| ZOHO_API_BASE | everywhere | https://www.zohoapis.in/crm/v8 (default) |
+| C360_ALLOWED_ORIGINS | everywhere | origins the widget is served from (CORS) |
+| ZOHO_CLIENT_ID / _SECRET / _REFRESH_TOKEN | local `.env` only | Self Client, read-only scopes |
+| C360_DEV_ORG | local `.env` only | your CRM org id |
 
-Run locally: `ZOHO_CLIENT_ID=... ZOHO_CLIENT_SECRET=... ZOHO_REFRESH_TOKEN=... java -jar target/customer-360-api.jar`
-then, with your org ID as `ORG`:
-`curl -X POST localhost:8080/api/v1/tenants/ORG/setup/scan` (read the proposal and its reasons),
-`curl -X POST localhost:8080/api/v1/tenants/ORG/setup/approve`,
-`curl localhost:8080/api/v1/tenants/ORG/customers/<contactId>/360`.
+Run locally: fill `backend/.env` from `.env.example`, then `./run-local.sh` (dev mode) and
+`./scan.sh <ORG> <contactId>` to scan, approve and fetch one 360.
 
 ### Getting the refresh token (once)
 1. api-console.zoho.in -> Add Client -> Self Client.
