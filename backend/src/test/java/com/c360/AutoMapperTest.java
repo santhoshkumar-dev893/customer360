@@ -16,7 +16,8 @@ class AutoMapperTest {
     void detectsBankingFromAccountAndLoanFields() {
         var crm = FakeCrm.withBasics()
                 .module("Loan_Accounts", "Loan Accounts", f("Name", "Loan Name", "text"),
-                        f("Account_Number", "Account Number", "text"), f("Outstanding", "Outstanding Amount", "currency"),
+                        f("Account_Number", "Account Number", "text"), f("Sanctioned", "Sanctioned Amount", "currency"),
+                        f("Outstanding", "Outstanding Amount", "currency"),
                         f("EMI", "EMI", "currency"), f("IFSC", "IFSC Code", "text"), f("Interest_Rate", "Interest Rate", "double"),
                         pick("Loan_Status", "Loan Status", "Active", "Closed"), pick("Loan_Type", "Loan Type", "Home Loan", "Personal Loan"),
                         lookup("Borrower", "Borrower", "Contacts"))

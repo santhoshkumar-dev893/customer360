@@ -127,7 +127,9 @@ public class AutoMapper {
         // Charges and deductions (tax, discount, duty) are never the headline value of a holding.
         var money = m.fields().stream().filter(f -> "currency".equals(f.dataType()))
                 .filter(f -> !f.words().matches(".*\\b(discount|tax|duty|excise|vat|gst|adjustment|fee)\\b.*")).toList();
-        return money.stream().filter(f -> f.words().matches(".*\\bgrand total\\b.*")).findFirst()
+        // What the customer holds right now (outstanding, balance) beats what was agreed (sanctioned, limit).
+        return money.stream().filter(f -> f.words().matches(".*\\b(outstanding|balance)\\b.*")).findFirst()
+                .or(() -> money.stream().filter(f -> f.words().matches(".*\\bgrand total\\b.*")).findFirst())
                 .or(() -> money.stream()
                         .filter(f -> f.words().matches(".*\\b(amount|balance|premium|sum|value|outstanding|price|total)\\b.*"))
                         .findFirst())
