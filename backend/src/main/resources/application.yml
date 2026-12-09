@@ -1,0 +1,18 @@
+server:
+  # Catalyst AppSail tells the app which port to listen on
+  port: ${X_ZOHO_CATALYST_LISTEN_PORT:8080}
+
+zoho:
+  accounts-url: ${ZOHO_ACCOUNTS_URL:https://accounts.zoho.in}
+  api-base: ${ZOHO_API_BASE:https://www.zohoapis.in/crm/v8}
+  client-id: ${ZOHO_CLIENT_ID:}
+  client-secret: ${ZOHO_CLIENT_SECRET:}
+  refresh-token: ${ZOHO_REFRESH_TOKEN:}
+
+c360:
+  allowed-origins: ${C360_ALLOWED_ORIGINS:https://*.zoho.in,https://*.zohoplatform.com,http://127.0.0.1:5000}
+  default-domain: ${C360_DEFAULT_DOMAIN:banking}
+  timeout-seconds: 3
+
+management:
+  endpoints.web.exposure.include: health

@@ -1,0 +1,19 @@
+{
+  "command": "java -XX:TieredStopAtLevel=1 -XX:MaxRAMPercentage=70 -jar customer-360-api.jar",
+  "build_path": "./dist",
+  "stack": "java21",
+  "platform": "javase",
+  "memory": 512,
+  "catalyst_auth": false,
+  "scripts": {
+    "predeploy": "mvn -q -B -DskipTests package && mkdir -p dist && cp target/customer-360-api.jar dist/"
+  },
+  "env_variables": {
+    "ZOHO_CLIENT_ID": "",
+    "ZOHO_CLIENT_SECRET": "",
+    "ZOHO_REFRESH_TOKEN": "",
+    "ZOHO_ACCOUNTS_URL": "https://accounts.zoho.in",
+    "ZOHO_API_BASE": "https://www.zohoapis.in/crm/v8",
+    "C360_ALLOWED_ORIGINS": "https://*.zoho.in,https://*.zohoplatform.com"
+  }
+}

@@ -1,0 +1,11 @@
+# build output
+backend/target/
+backend/dist/
+node_modules/
+# secrets: never commit
+backend/app-config.json
+backend/.env
+.env
+.catalystrc
+.DS_Store
+backend/out/

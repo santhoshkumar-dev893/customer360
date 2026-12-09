@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Customer 360 setup</title>
+  <link rel="stylesheet" href="customer-360.css">
+  <script src="https://live.zwidgets.com/js-sdk/1.2/ZohoEmbededAppSDK.min.js"></script>
+</head>
+<body>
+  <section class="c360-panel">
+    <h3>Customer 360 setup</h3>
+    <p>Scan reads your CRM's modules and fields (no records) and proposes how Customer 360 should look for your business. Nothing goes live until you approve.</p>
+    <button id="scan">Scan my CRM</button>
+    <button id="approve" disabled>Approve and go live</button>
+  </section>
+  <div id="result"></div>
+  <script>
+    var API = "https://YOUR-APPSAIL-URL";   // same value as widget.html
+    var tenant, pack;
+    const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+    function show(p) {
+      pack = p;
+      document.getElementById("approve").disabled = p.status === "APPROVED";
+      document.getElementById("result").innerHTML = `
+        <section class="c360-panel"><h3>Proposal (${esc(p.status)})</h3>
+          <dl><dt>Domain</dt><dd>${esc(p.domain)} (confidence ${Math.round(p.confidence * 100)}%)</dd>
+          <dt>Customer</dt><dd>${esc(p.customer.module)}</dd>
+          <dt>Holdings</dt><dd>${p.holdings.map((h) => esc(h.label) + " (" + esc(h.valueField) + ")").join(", ") || "none found"}</dd>
+          <dt>Timeline</dt><dd>${p.timeline.map((t) => esc(t.module)).join(", ")}</dd>
+          <dt>Masked</dt><dd>${[...p.maskedFields].map(esc).join(", ")}</dd></dl></section>
+        <section class="c360-panel"><h3>Why</h3><ul class="timeline">${p.evidence.map((e) => `<li>${esc(e)}</li>`).join("")}</ul></section>`;
+    }
+
+    async function call(path, method) {
+      const r = await fetch(`${API}/api/v1/tenants/${encodeURIComponent(tenant)}${path}`, { method: method || "GET" });
+      if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
+      return r.json();
+    }
+
+    ZOHO.embeddedApp.on("PageLoad", async function () {
+      const org = await ZOHO.CRM.CONFIG.getOrgInfo();
+      const info = org && org.org && org.org[0];
+      tenant = info && (info.zgid || info.id);
+      call("/setup/pack").then(show).catch(() => {});
+    });
+    document.getElementById("scan").onclick = () => call("/setup/scan", "POST").then(show)
+      .catch((e) => document.getElementById("result").innerHTML = `<p class="error">${esc(e.message)}</p>`);
+    document.getElementById("approve").onclick = () => call("/setup/approve", "POST").then(show);
+    ZOHO.embeddedApp.init();
+  </script>
+</body>
+</html>
