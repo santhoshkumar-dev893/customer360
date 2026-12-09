@@ -30,7 +30,7 @@ class EngineTest {
                 "Account_Name", Map.of("id", "A1", "name", "Rao Traders")));
         crm.related.put("Contacts/C1/Policies", List.of(Map.of("id", "P1", "Policy_Name", "Term Life", "Policy_Number", "TL00012345",
                 "Premium", 18000, "Policy_Status", "In force")));
-        crm.related.put("Contacts/C1/Calls", List.of(Map.of("Subject", "Renewal reminder", "Call_Start_Time", "2026-12-01T10:00:00+05:30", "Call_Type", "Outbound")));
+        crm.related.put("Calls?Who_Id=C1", List.of(Map.of("Subject", "Renewal reminder", "Call_Start_Time", "2026-12-01T10:00:00+05:30", "Call_Type", "Outbound")));
         crm.related.put("Contacts/C1/Cases", List.of(Map.of("Subject", "Claim query", "Created_Time", "2026-12-03T09:00:00+05:30", "Status", "New")));
         return crm;
     }
@@ -70,5 +70,49 @@ class EngineTest {
         setup.scan("orgA");
         setup.approve("orgA", null);
         assertThatThrownBy(() -> engine.build("orgB", "C1")).isInstanceOf(SetupRequiredException.class);
+    }
+    /** Mirrors the live banking test org: no related lists for the custom modules or Events, a system status field, sales modules present. */
+    @Test
+    void bankingOrgUsesDomainModulesSegmentAndLookupQueries() {
+        var crm = new FakeCrm()
+                .module("Contacts", "Contacts", f("Full_Name", "Contact Name", "text"), f("Email", "Email", "email"),
+                        pick("Lead_Source", "Lead Source", "Web"), pick("Customer_Segment", "Customer Segment", "Retail", "Priority"))
+                .module("Deals", "Deals", f("Deal_Name", "Deal Name", "text"), f("Amount", "Amount", "currency"),
+                        lookup("Contact_Name", "Contact Name", "Contacts"))
+                .module("Loans", "Loans", f("Name", "Loan Name", "text"), lookup("Borrower", "Borrower", "Contacts"),
+                        f("Loan_Account_Number", "Loan Account Number", "text"), pick("Record_Status__s", "Record Status", "Available"),
+                        f("Sanctioned_Amount", "Sanctioned Amount", "currency"), f("Outstanding_Amount", "Outstanding Amount", "currency"),
+                        f("EMI", "EMI", "currency"), pick("Loan_Type", "Loan Type", "Home Loan"), pick("Loan_Status", "Loan Status", "Active"),
+                        f("IFSC_Code", "IFSC Code", "text"), f("Interest_Rate", "Interest Rate", "percent"))
+                .module("Events", "Meetings", f("Event_Title", "Title", "text"), f("Start_DateTime", "From", "datetime"),
+                        lookup("Who_Id", "Contact Name", "Contacts"));
+        crm.records.put("Contacts/C7", Map.of("Full_Name", "Arjun Mehta", "Customer_Segment", "Priority"));
+        crm.related.put("Loans?Borrower=C7", List.of(Map.of("id", "L1", "Name", "Home Loan", "Loan_Account_Number", "HL4400023101",
+                "Outstanding_Amount", 6420000, "Sanctioned_Amount", 9000000, "Loan_Type", "Home Loan", "Loan_Status", "Active",
+                "Record_Status__s", "Available")));
+        crm.related.put("Events?Who_Id=C7", List.of(Map.of("Event_Title", "Branch visit", "Start_DateTime", "2026-12-02T11:00:00+05:30")));
+
+        var store = new InMemoryPackStore();
+        var setup = new SetupService(new SchemaScanner(crm), new AutoMapper(), store);
+        var pack = setup.scan("bank1");
+        assertThat(pack.domain()).isEqualTo("banking");
+        assertThat(pack.customer().fields()).containsEntry("segment", "Customer_Segment");
+        assertThat(pack.holdings()).singleElement().satisfies(h -> {
+            assertThat(h.module()).isEqualTo("Loans");
+            assertThat(h.relatedList()).isEqualTo("lookup:Borrower");
+            assertThat(h.valueField()).isEqualTo("Outstanding_Amount");
+            assertThat(h.statusField()).isEqualTo("Loan_Status");
+        });
+        assertThat(pack.timeline()).singleElement().satisfies(t -> assertThat(t.relatedList()).isEqualTo("lookup:Who_Id"));
+        assertThat(pack.evidence()).anyMatch(e -> e.contains("Left out as holdings") && e.contains("Deals"));
+
+        setup.approve("bank1", null);
+        var c360 = new Customer360Engine(store, crm, new C360Properties(List.of("*"), "generic", 3)).build("bank1", "C7");
+        assertThat(c360.profile().segment()).isEqualTo("Priority");
+        assertThat(c360.holdings()).singleElement().satisfies(h -> {
+            assertThat(h.value()).isEqualByComparingTo("6420000");
+            assertThat(h.status()).isEqualTo("Active");
+        });
+        assertThat(c360.timeline()).extracting("channel").containsExactly("MEETING");
     }
 }

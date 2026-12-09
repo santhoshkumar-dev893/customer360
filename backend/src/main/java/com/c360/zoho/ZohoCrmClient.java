@@ -28,6 +28,24 @@ public class ZohoCrmClient implements CrmClient {
     }
 
     @Override
+    @SuppressWarnings("unchecked")
+    public List<Map<String, Object>> byLookup(String module, String lookupField, String id, String fields, int limit) {
+        // Names come from org metadata and ids from Zoho; check both before they go into a query.
+        for (var name : (module + "," + lookupField + "," + fields).split(",")) {
+            if (!name.matches("[A-Za-z][A-Za-z0-9_]*")) throw new IllegalArgumentException("Bad field or module name: " + name);
+        }
+        if (!id.matches("\\d{1,25}")) throw new IllegalArgumentException("Bad record id");
+        var query = "select " + fields + " from " + module + " where " + lookupField + " = '" + id + "' limit " + limit;
+        Map<String, Object> body = http.post().uri("/coql")
+                .header("Authorization", "Zoho-oauthtoken " + tokens.current())
+                .body(Map.of("select_query", query))
+                .retrieve()
+                .body(Map.class);           // 204 when nothing matches
+        if (body == null || !(body.get("data") instanceof List<?> list)) return List.of();
+        return (List<Map<String, Object>>) list;
+    }
+
+    @Override
     public List<Map<String, Object>> modules() {
         return fetch("modules", "/settings/modules");
     }

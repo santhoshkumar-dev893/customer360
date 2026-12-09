@@ -26,6 +26,8 @@ public class AutoMapper {
     private static final Set<String> ACTIVITY = Set.of("Calls", "Events", "Tasks", "Cases");
     private static final Set<String> NOT_HOLDINGS = Set.of("Contacts", "Accounts", "Leads", "Campaigns",
             "Solutions", "Vendors", "Price_Books", "Products", "Purchase_Orders");
+    /** Standard sales modules: holdings only when the org has nothing more specific. */
+    private static final Set<String> SALES = Set.of("Deals", "Invoices", "Quotes", "Sales_Orders", "Purchase_Orders");
     private static final Set<String> SENSITIVE = Set.of("account number", "account no", "policy number", "policy no",
             "card number", "pan", "aadhaar", "aadhar", "passport", "ssn", "date of birth", "dob", "mobile", "phone");
 
@@ -48,7 +50,7 @@ public class AutoMapper {
                     var name = nameField(m);
                     var h = new HoldingSource(m.apiName(), relatedList(customer, m), m.label(),
                             name, money(m).map(FieldMeta::apiName).orElse(null),
-                            pick(m, f -> isPicklist(f) && f.words().matches(".*\\b(status|stage)\\b.*")),
+                            pick(m, f -> isPicklist(f) && !isSystem(f) && f.words().matches(".*\\b(status|stage)\\b.*")),
                             pick(m, f -> isPicklist(f) && f.words().matches(".*\\b(type|product|plan|category)\\b.*")),
                             pick(m, f -> isText(f) && !f.apiName().equals(name)
                                     && f.words().matches(".*\\b(number|no|num|ref|reference)\\b.*")));
@@ -56,6 +58,17 @@ public class AutoMapper {
                     evidence.add("Holding: " + m.label() + ", because it links to " + customer.label()
                             + " and has an amount field (" + h.valueField() + ").");
                 });
+
+        // In a recognised domain, domain modules (Loans, Policies, Units) are the holdings; generic sales
+        // modules (Deals, Invoices) stay only when nothing more specific was found.
+        if (!"generic".equals(domain.domain()) && holdings.stream().anyMatch(h -> !SALES.contains(h.module()))) {
+            var dropped = holdings.stream().map(HoldingSource::module).filter(SALES::contains).toList();
+            if (!dropped.isEmpty()) {
+                holdings.removeIf(h -> SALES.contains(h.module()));
+                evidence.removeIf(e -> dropped.stream().anyMatch(d -> e.startsWith("Holding: " + schema.module(d).label() + ",")));
+                evidence.add("Left out as holdings in a " + domain.domain() + " org: " + String.join(", ", dropped) + ".");
+            }
+        }
 
         var timeline = new ArrayList<TimelineSource>();
         addTimeline(timeline, schema, customer, "Calls", "CALL", "Call_Start_Time", "Subject", "Call_Type");
@@ -98,7 +111,9 @@ public class AutoMapper {
         put(map, "organisation", c, f -> "lookup".equals(f.dataType()) && "Accounts".equals(f.lookupModule()));
         put(map, "email", c, f -> "email".equals(f.dataType()));
         put(map, "phone", c, f -> "phone".equals(f.dataType()));
-        put(map, "segment", c, f -> isPicklist(f) && f.words().matches(".*\\b(segment|tier|category|source)\\b.*"));
+        put(map, "segment", c, f -> isPicklist(f) && f.words().matches(".*\\b(segment|tier)\\b.*"));
+        if (!map.containsKey("segment")) put(map, "segment", c, f -> isPicklist(f) && f.words().matches(".*\\bcategory\\b.*"));
+        if (!map.containsKey("segment")) put(map, "segment", c, f -> isPicklist(f) && f.words().matches(".*\\bsource\\b.*"));
         return map;
     }
 
@@ -110,7 +125,10 @@ public class AutoMapper {
                                     String channel, String time, String summary, String kind) {
         var m = s.module(module);
         if (m == null || !m.has(time) || !m.has(summary)) return;
-        out.add(new TimelineSource(module, relatedList(customer, m), channel, time, summary,
+        // Activities link to a person through Who_Id; querying it is reliable, while Contacts' activity
+        // related lists differ between orgs and can come back empty.
+        var source = m.has("Who_Id") && "Contacts".equals(customer.apiName()) ? "lookup:Who_Id" : relatedList(customer, m);
+        out.add(new TimelineSource(module, source, channel, time, summary,
                 kind != null && m.has(kind) ? kind : null));
     }
 
@@ -119,14 +137,22 @@ public class AutoMapper {
                 || m.fields().stream().anyMatch(f -> customer.apiName().equals(f.lookupModule()));
     }
 
+    /**
+     * How to fetch a customer's records of module m: its related list when the customer has one,
+     * otherwise "lookup:<field>", a query on m's own lookup to the customer (activities use Who_Id).
+     */
     private static String relatedList(ModuleMeta customer, ModuleMeta m) {
-        return customer.relatedLists().getOrDefault(m.apiName(), m.apiName());
+        var list = customer.relatedLists().get(m.apiName());
+        if (list != null) return list;
+        var lookup = pick(m, f -> customer.apiName().equals(f.lookupModule()));
+        if (lookup == null && m.has("Who_Id")) lookup = "Who_Id";
+        return lookup != null ? "lookup:" + lookup : m.apiName();
     }
 
     private static Optional<FieldMeta> money(ModuleMeta m) {
         // Charges and deductions (tax, discount, duty) are never the headline value of a holding.
         var money = m.fields().stream().filter(f -> "currency".equals(f.dataType()))
-                .filter(f -> !f.words().matches(".*\\b(discount|tax|duty|excise|vat|gst|adjustment|fee)\\b.*")).toList();
+                .filter(f -> !f.words().matches(".*\\b(discount|tax|duty|excise|vat|gst|adjustment|fee|commission)\\b.*")).toList();
         // What the customer holds right now (outstanding, balance) beats what was agreed (sanctioned, limit).
         return money.stream().filter(f -> f.words().matches(".*\\b(outstanding|balance)\\b.*")).findFirst()
                 .or(() -> money.stream().filter(f -> f.words().matches(".*\\bgrand total\\b.*")).findFirst())
@@ -149,6 +175,8 @@ public class AutoMapper {
         return m.fields().stream().filter(p).map(FieldMeta::apiName).findFirst().orElse(null);
     }
 
+    /** Zoho system fields such as Record_Status__s describe the record, not the business. */
+    private static boolean isSystem(FieldMeta f) { return f.apiName().endsWith("__s"); }
     private static boolean isPicklist(FieldMeta f) { return "picklist".equals(f.dataType()); }
     private static boolean isText(FieldMeta f) { return "text".equals(f.dataType()); }
 }

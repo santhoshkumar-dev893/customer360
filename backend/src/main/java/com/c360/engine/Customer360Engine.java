@@ -27,6 +27,7 @@ import org.springframework.stereotype.Service;
 /** Builds Customer 360 for any domain by following the tenant's approved DomainPack. No domain code here. */
 @Service
 public class Customer360Engine {
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(Customer360Engine.class);
     private final PackStore packs;
     private final CrmClient crm;
     private final C360Properties props;
@@ -74,7 +75,7 @@ public class Customer360Engine {
         for (var h : pack.holdings()) {
             var fields = Stream.of(h.nameField(), h.valueField(), h.statusField(), h.typeField(), h.refField())
                     .filter(Objects::nonNull).collect(Collectors.joining(","));
-            for (var r : crm.related(pack.customer().module(), id, h.relatedList(), fields)) {
+            for (var r : rows(pack, id, h.module(), h.relatedList(), fields)) {
                 var name = display(r.get(h.nameField()));
                 var ref = h.refField() == null ? null : mask(pack, h.module(), h.refField(), display(r.get(h.refField())));
                 out.add(new Holding(display(r.get("id")),
@@ -93,7 +94,7 @@ public class Customer360Engine {
         for (var t : pack.timeline()) {
             var fields = Stream.of(t.timeField(), t.summaryField(), t.kindField())
                     .filter(Objects::nonNull).collect(Collectors.joining(","));
-            for (var r : crm.related(pack.customer().module(), id, t.relatedList(), fields)) {
+            for (var r : rows(pack, id, t.module(), t.relatedList(), fields)) {
                 out.add(new TimelineEvent(display(r.get(t.timeField())), t.channel(),
                         t.kindField() == null ? null : display(r.get(t.kindField())), display(r.get(t.summaryField()))));
             }
@@ -101,6 +102,24 @@ public class Customer360Engine {
         return out.stream()
                 .sorted(Comparator.comparing(TimelineEvent::at, Comparator.nullsLast(Comparator.reverseOrder())))
                 .limit(limit).toList();
+    }
+
+    /** A customer's records of one module: through its related list, or by querying the module's lookup to the customer. */
+    private List<Map<String, Object>> rows(DomainPack pack, String id, String module, String relatedList, String fields) {
+        try {
+            return fetchRows(pack, id, module, relatedList, fields);
+        } catch (RuntimeException e) {
+            // One unreachable source must not blank the whole panel.
+            log.warn("Could not read {} for this customer: {}", module, e.getMessage());
+            return List.of();
+        }
+    }
+
+    private List<Map<String, Object>> fetchRows(DomainPack pack, String id, String module, String relatedList, String fields) {
+        if (relatedList != null && relatedList.startsWith("lookup:")) {
+            return crm.byLookup(module, relatedList.substring("lookup:".length()), id, fields, 50);
+        }
+        return crm.related(pack.customer().module(), id, relatedList, fields);
     }
 
     private static String mask(DomainPack pack, String module, String field, String value) {

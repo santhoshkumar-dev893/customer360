@@ -45,7 +45,12 @@ public class SchemaScanner {
             var picks = f.get("pick_list_values") instanceof List<?> pl
                     ? pl.stream().map(v -> str(((Map<String, Object>) v).get("display_value"))).filter(Objects::nonNull).toList()
                     : List.<String>of();
-            out.add(new FieldMeta(str(f.get("api_name")), str(f.get("field_label")), str(f.get("data_type")),
+            var type = str(f.get("data_type"));
+            // Totals such as Grand_Total are formula fields that return currency: treat them as money.
+            if ("formula".equals(type) && f.get("formula") instanceof Map<?, ?> fm && "currency".equals(fm.get("return_type"))) {
+                type = "currency";
+            }
+            out.add(new FieldMeta(str(f.get("api_name")), str(f.get("field_label")), type,
                     lookup, picks, isMasked(f), aiAllowed(f)));
         }
         return out;
