@@ -124,15 +124,23 @@ public class AutoMapper {
     }
 
     private static Optional<FieldMeta> money(ModuleMeta m) {
-        var money = m.fields().stream().filter(f -> "currency".equals(f.dataType())).toList();
-        return money.stream()
-                .filter(f -> f.words().matches(".*\\b(amount|balance|premium|sum|value|outstanding|price)\\b.*"))
-                .findFirst().or(() -> money.stream().findFirst());
+        // Charges and deductions (tax, discount, duty) are never the headline value of a holding.
+        var money = m.fields().stream().filter(f -> "currency".equals(f.dataType()))
+                .filter(f -> !f.words().matches(".*\\b(discount|tax|duty|excise|vat|gst|adjustment|fee)\\b.*")).toList();
+        return money.stream().filter(f -> f.words().matches(".*\\bgrand total\\b.*")).findFirst()
+                .or(() -> money.stream()
+                        .filter(f -> f.words().matches(".*\\b(amount|balance|premium|sum|value|outstanding|price|total)\\b.*"))
+                        .findFirst())
+                .or(() -> money.stream().findFirst());
     }
 
     private static String nameField(ModuleMeta m) {
-        var named = pick(m, f -> f.apiName().endsWith("_Name") && isText(f) && !f.apiName().equals("Account_Name"));
-        return named != null ? named : pick(m, f -> f.apiName().equals("Name") || f.apiName().equals("Subject"));
+        // Address parts such as Billing_..._Name are text fields ending in _Name, but never the record's name.
+        Predicate<FieldMeta> notAddress = f -> !f.words().matches(".*\\b(billing|shipping|mailing|address|street|flat|house|building|city|state|zip|code|country)\\b.*");
+        var subject = pick(m, f -> isText(f) && f.apiName().equals("Subject"));
+        if (subject != null) return subject;
+        var named = pick(m, f -> isText(f) && notAddress.test(f) && f.apiName().endsWith("_Name") && !f.apiName().equals("Account_Name"));
+        return named != null ? named : pick(m, f -> isText(f) && f.apiName().equals("Name"));
     }
 
     private static String pick(ModuleMeta m, Predicate<FieldMeta> p) {

@@ -72,6 +72,23 @@ class AutoMapperTest {
     }
 
     @Test
+    void picksSubjectAndGrandTotalForInvoiceLikeModules() {
+        var crm = FakeCrm.withBasics()
+                .module("Invoices", "Invoices",
+                        f("Billing_Flat_House_No_Building_Apartment_Name", "Billing Flat/House No/Building/Apartment Name", "text"),
+                        f("Excise_Duty", "Excise Duty", "currency"), f("Discount", "Discount", "currency"),
+                        f("Subject", "Subject", "text"), f("Sub_Total", "Sub Total", "currency"),
+                        f("Grand_Total", "Grand Total", "currency"), pick("Status", "Status", "Created", "Paid"),
+                        lookup("Contact_Name", "Contact Name", "Contacts"));
+        var pack = mapper.propose("org4", new SchemaScanner(crm).scan());
+        assertThat(pack.holdings()).singleElement().satisfies(h -> {
+            assertThat(h.nameField()).isEqualTo("Subject");
+            assertThat(h.valueField()).isEqualTo("Grand_Total");
+            assertThat(h.statusField()).isEqualTo("Status");
+        });
+    }
+
+    @Test
     void skipsSystemModules() {
         var schema = new SchemaScanner(FakeCrm.withBasics()).scan();
         assertThat(schema.modules()).extracting("apiName").doesNotContain("Reports");
